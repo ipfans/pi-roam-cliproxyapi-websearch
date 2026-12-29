@@ -53,8 +53,9 @@ export function createSseParser(onEvent: (event: SseEvent) => void): SseParser {
 	return {
 		push(chunk: string) {
 			buffer += chunk;
-			let newline: number;
-			while ((newline = buffer.indexOf("\n")) !== -1) {
+			while (true) {
+				const newline = buffer.indexOf("\n");
+				if (newline === -1) break;
 				let line = buffer.slice(0, newline);
 				buffer = buffer.slice(newline + 1);
 				if (line.endsWith("\r")) line = line.slice(0, -1);
@@ -84,12 +85,10 @@ export async function consumeSseStream(
 
 	try {
 		while (true) {
-			if (signal?.aborted) {
-				await reader.cancel();
-				throw new Error("Web search request aborted");
-			}
+			signal?.throwIfAborted();
 			const { done, value } = await reader.read();
 			if (done) {
+				parser.push(decoder.decode());
 				parser.end();
 				break;
 			}
@@ -97,6 +96,9 @@ export async function consumeSseStream(
 				parser.push(decoder.decode(value, { stream: true }));
 			}
 		}
+	} catch (error) {
+		await reader.cancel().catch(() => {});
+		throw error;
 	} finally {
 		reader.releaseLock();
 	}

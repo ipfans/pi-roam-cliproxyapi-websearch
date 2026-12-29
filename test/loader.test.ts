@@ -9,6 +9,7 @@ it("loads manifest entry points with Pi's actual TypeScript loader", async () =>
 	const root = await mkdtemp(join(tmpdir(), "pi-websearch-"));
 	try {
 		await cp("extensions", join(root, "extensions"), { recursive: true });
+		await cp("shared", join(root, "shared"), { recursive: true });
 		await cp("package.json", join(root, "package.json"));
 		const loaded = await discoverAndLoadExtensions(
 			[root],

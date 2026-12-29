@@ -289,6 +289,9 @@ describe("extension registration", () => {
 		createCodemodeExtension({ models: false })({
 			registerTool: (tool: ToolDefinition) => { codemodeTool = tool; },
 			getAllTools: () => [searchTool],
+			getSettings: () => ({}),
+			getPendingNamespaces: () => [],
+			on: mock.fn(),
 		} as unknown as ExtensionAPI);
 		assert.ok(codemodeTool);
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { resolveResponsesEndpoint } from "../extensions/endpoint.ts";
+import { resolveResponsesEndpoint } from "../shared/endpoint.ts";
 
 describe("resolveResponsesEndpoint", () => {
 	it("resolves base origin to /v1/responses", () => {
@@ -60,4 +60,10 @@ describe("resolveResponsesEndpoint", () => {
 		assert.throws(() => resolveResponsesEndpoint(""), /empty/);
 		assert.throws(() => resolveResponsesEndpoint("   "), /empty/);
 	});
+});
+
+it("rejects non-HTTP endpoints and embedded credentials without echoing them", () => {
+	for (const url of ["file:///tmp/path", "https://user:secret@example.org", "https://example.org?key=secret"]) {
+		assert.throws(() => resolveResponsesEndpoint(url), /^Error: Invalid CLIProxyAPI baseUrl\. Check the provider's server address\.$/);
+	}
 });

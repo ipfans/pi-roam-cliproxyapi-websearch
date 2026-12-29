@@ -1,0 +1,82 @@
+name: Publish to npm
+
+on:
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
+  workflow_dispatch: {} # Build and inspect a release without publishing.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '26.15.1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - name: Verify both entry points and versions in the release tarball
+        run: |
+          npm pack --ignore-scripts
+          tar -xzf ./*.tgz -C "$RUNNER_TEMP"
+          node_modules/.bin/pi-roam plugin check "$RUNNER_TEMP/package"
+          node scripts/check-package.mjs "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: '*.tgz'
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'ipfans/pi-roam-cliproxyapi-websearch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+      - name: Publish the verified tarball via npm Trusted Publishing
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          const name = '@ipfans/pi-roam-cliproxyapi-websearch';
+          const version = process.env.GITHUB_REF_NAME.slice(1);
+          const file = `./ipfans-pi-roam-cliproxyapi-websearch-${version}.tgz`;
+          const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`);
+          if (res.status === 404) {
+            const tag = version.includes('-') ? 'next' : 'latest';
+            execFileSync('npm', ['publish', file, '--access', 'public', '--tag', tag, '--provenance', '--ignore-scripts'], { stdio: 'inherit' });
+          } else {
+            // A maintainer must publish the first version before npm can bind the workflow.
+            // Also allow retries, but only if the exact tarball is already on npm.
+            if (!res.ok) throw new Error(`npm registry returned ${res.status}`);
+            const integrity = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64');
+            if ((await res.json()).dist.integrity !== integrity) throw new Error('Published tarball differs from this build');
+            console.log(`${name}@${version} is already published with matching integrity.`);
+          }
+          NODE

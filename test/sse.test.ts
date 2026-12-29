@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSseParser, type SseEvent } from "../extensions/sse.ts";
+import { createSseParser, type SseEvent } from "../shared/sse.ts";
 
 describe("createSseParser", () => {
 	it("parses single complete SSE event", () => {

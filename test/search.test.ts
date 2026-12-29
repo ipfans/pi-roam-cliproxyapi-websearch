@@ -422,6 +422,7 @@ describe("executeWebSearch", () => {
 					cacheRead: 0,
 					cacheWrite: 0,
 					total: input * 1.25 / 1_000_000 + output * 10 / 1_000_000,
+					totalFromProvider: false,
 				},
 			});
 		}
@@ -526,5 +527,52 @@ describe("executeWebSearch", () => {
 			() => executeWebSearch({ ...standardPricing, query: "test", ctx, fetchFn: mockFetch as any }),
 			/Web search failed: Quota exceeded/,
 		);
+	});
+});
+
+describe("CLIProxyAPI request authorization", () => {
+	it("does not dispatch with missing credentials or when the registry refuses auth", async (t) => {
+		const fetchFn = t.mock.fn(async () => new Response(""));
+		const ctx = mockContext(makeModel(), "");
+		await assert.rejects(executeWebSearch({ query: "news", ctx, fetchFn }), /no credentials/);
+		ctx.modelRegistry.getApiKeyAndHeaders = async () => ({ ok: false, error: "Sign in again" });
+		await assert.rejects(executeWebSearch({ query: "news", ctx, fetchFn }), /Sign in again/);
+		assert.equal(fetchFn.mock.callCount(), 0);
+	});
+
+	it("honors the runtime's base URL and headers and parses a final-only SSE snapshot", async () => {
+		const ctx = mockContext();
+		ctx.modelRegistry.getApiKeyAndHeaders = async () => ({
+			ok: true, apiKey: "not-the-header", baseUrl: "https://gateway.example/path/backend-api/codex",
+			headers: { Authorization: "Bearer from-runtime", "X-Extra": "value", "X-Unset": null },
+		});
+		const result = await executeWebSearch({ query: "news", ctx, fetchFn: async (url, init) => {
+			assert.equal(url, "https://gateway.example/path/backend-api/codex/responses");
+			assert.equal(init?.redirect, "error");
+			const headers = new Headers(init?.headers);
+			assert.equal(headers.get("authorization"), "Bearer from-runtime");
+			assert.equal(headers.get("x-extra"), "value");
+			assert.equal(headers.has("x-unset"), false);
+			const item = { type: "message", content: [{ type: "output_text", text: "Result", annotations: [{ url: "https://example.org" }] }] };
+			return new Response(`data: ${JSON.stringify({ type: "response.completed", response: { output: [item] } })}\n\n`);
+		} });
+		assert.deepEqual(result.structuredContent.sources, [{ url: "https://example.org" }]);
+		assert.match(result.structuredContent.text, /^Result/);
+	});
+
+	it("keeps echoed credentials out of HTTP, stream and transport errors", async () => {
+		const ctx = mockContext();
+		const error = { message: "Rejected: Bearer test-cpa-key" };
+		for (const fetchFn of [
+			async () => Response.json({ error }, { status: 401 }),
+			async () => new Response(`data: ${JSON.stringify({ type: "response.failed", response: { error } })}\n\n`),
+			async () => { throw new Error(error.message); },
+		]) {
+			await assert.rejects(executeWebSearch({ query: "news", ctx, fetchFn }), (err) => {
+				assert.match(String(err), /Web search failed/);
+				assert.doesNotMatch(String(err), /test-cpa-key/);
+				return true;
+			});
+		}
 	});
 });

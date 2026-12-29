@@ -1,20 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import {
-	type ExtensionAPI,
-	type ExtensionContext,
-	getAgentDir,
-} from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { loadConfig, saveConfig } from "./config.ts";
-import {
-	getCliProxyModels,
-	isSearchModel,
-	selectSearchModel,
-	sortSearchModels,
-	TARGET_PROVIDER_ID,
-} from "./model-selector.ts";
+import { getCliProxyModels, isSearchModel, selectSearchModel, sortSearchModels } from "./model-selector.ts";
 import { executeWebSearch, type StandardCostRequest, WebSearchOutputSchema } from "./search.ts";
 
 export const TOOL_NAME = "web_search";
@@ -70,37 +60,26 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 		label: string;
 		description: string;
 	}> {
+		let models: { id: string; name?: string }[];
 		if (activeContext) {
-			return sortSearchModels(getCliProxyModels(activeContext)).map((m) => ({
-				value: m.id,
-				label: m.id,
-				description: m.name ? `${m.name}` : "CLIProxyAPI search model",
-			}));
-		}
-
-		try {
-			// Same location the CLIProxyAPI provider writes its model cache to.
-			const candidatePath = path.join(getAgentDir(), "cliproxyapi-models.json");
-			if (fs.existsSync(candidatePath)) {
-				const raw = JSON.parse(fs.readFileSync(candidatePath, "utf8"));
-				if (Array.isArray(raw?.models)) {
-					const models = raw.models
-						.filter(
-							(m: any) =>
-								typeof m?.id === "string" && isSearchModel(m.id),
-						)
-						.sort((a: any, b: any) => a.id.localeCompare(b.id));
-					return models.map((m: any) => ({
-						value: m.id,
-						label: m.id,
-						description: m.name ? `${m.name}` : "CLIProxyAPI search model",
-					}));
-				}
+			models = sortSearchModels(getCliProxyModels(activeContext));
+		} else {
+			// Before session_start, use cached names only for completion, never for requests.
+			try {
+				const file = path.join(getAgentDir(), "cliproxyapi-models.json");
+				const cached: unknown = JSON.parse(fs.readFileSync(file, "utf8"))?.models;
+				if (!Array.isArray(cached)) return [];
+				models = cached.filter((m) => typeof m?.id === "string" && isSearchModel(m.id));
+				models.sort((a, b) => a.id.localeCompare(b.id));
+			} catch {
+				return [];
 			}
-		} catch {
-			// Ignore filesystem fallback errors
 		}
-		return [];
+		return models.map(({ id, name }) => ({
+			value: id,
+			label: id,
+			description: name ? `${name}` : "CLIProxyAPI search model",
+		}));
 	}
 
 	pi.registerTool({
@@ -148,11 +127,7 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 			const rawQuery = (args as { query?: unknown })?.query;
 			const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
 			const display = query.length > 70 ? `${query.slice(0, 67)}...` : query;
-			return new Text(
-				`${theme.fg("toolTitle", theme.bold("web_search"))} ${theme.fg("accent", display)}`,
-				0,
-				0,
-			);
+			return new Text(`${theme.fg("toolTitle", theme.bold("web_search"))} ${theme.fg("accent", display)}`, 0, 0);
 		},
 		renderResult(result, { expanded, isPartial }, theme, context) {
 			const details = (result.details ?? {}) as WebSearchDetails;
@@ -192,10 +167,7 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 						: undefined));
 
 			const timeLabel = isPartial ? "Elapsed" : "Took";
-			const timeText =
-				duration !== undefined
-					? `${timeLabel} ${formatDuration(duration)}`
-					: "";
+			const timeText = duration !== undefined ? `${timeLabel} ${formatDuration(duration)}` : "";
 
 			if (isPartial) {
 				const progress = result.content
@@ -222,16 +194,10 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 
 			if (!expanded) {
 				const model = typeof details.model === "string" ? details.model : "";
-				const count =
-					typeof details.sourcesCount === "number"
-						? details.sourcesCount
-						: 0;
+				const count = typeof details.sourcesCount === "number" ? details.sourcesCount : 0;
 				const sourceSuffix = count > 0 ? ` (${count} source${count === 1 ? "" : "s"})` : "";
 				const modelSuffix = model ? ` via ${model}` : "";
-				const statusText = theme.fg(
-					"muted",
-					`✓ Completed${modelSuffix}${sourceSuffix}`,
-				);
+				const statusText = theme.fg("muted", `✓ Completed${modelSuffix}${sourceSuffix}`);
 				const timeSuffix = timeText ? `\n\n${theme.fg("muted", timeText)}` : "";
 				return new Text(`${statusText}${timeSuffix}`, 0, 0);
 			}
@@ -249,8 +215,7 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("websearch-model", {
-		description:
-			"Select or set the CLIProxyAPI model used for web_search (/websearch-model [model-id|reset])",
+		description: "Select or set the CLIProxyAPI model used for web_search (/websearch-model [model-id|reset])",
 		getArgumentCompletions(argumentPrefix) {
 			const prefix = argumentPrefix.toLowerCase();
 			const staticChoices = [
@@ -272,9 +237,7 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 			];
 			const allChoices = [...staticChoices, ...getCandidateModelChoices()];
 			return allChoices.filter(
-				(c) =>
-					c.value.toLowerCase().startsWith(prefix) ||
-					(c.label ?? "").toLowerCase().startsWith(prefix),
+				(c) => c.value.toLowerCase().startsWith(prefix) || (c.label ?? "").toLowerCase().startsWith(prefix),
 			);
 		},
 		async handler(args, ctx) {
@@ -282,50 +245,29 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 			const trimmed = args.trim();
 			const config = loadConfig();
 
-			if (
-				trimmed === "reset" ||
-				trimmed === "auto" ||
-				trimmed === "clear" ||
-				trimmed === "current"
-			) {
+			if (trimmed === "reset" || trimmed === "auto" || trimmed === "clear" || trimmed === "current") {
 				saveConfig({ ...config, searchModel: undefined });
 				const current = selectSearchModel(ctx);
-				ctx.ui.notify(
-					`Web search set to use current session model: ${current.provider}/${current.id}`,
-					"info",
-				);
+				ctx.ui.notify(`Web search set to use current session model: ${current.provider}/${current.id}`, "info");
 				return;
 			}
 
-			// If a specific model argument is passed directly, validate against search rules
+			const models = sortSearchModels(getCliProxyModels(ctx));
 			if (trimmed) {
-				const allModels = ctx.modelRegistry?.getAll() ?? [];
-				const match = allModels.find(
-					(m) =>
-						m.provider === TARGET_PROVIDER_ID &&
-						m.id.toLowerCase() === trimmed.toLowerCase(),
-				);
-				const modelId = match ? match.id : trimmed;
-				if (!isSearchModel(modelId)) {
-					ctx.ui.notify(
-						`Model "${modelId}" does not match predefined CLIProxyAPI search rules`,
-						"warning",
-					);
+				const match = models.find((m) => m.id.toLowerCase() === trimmed.toLowerCase());
+				if (!match) {
+					ctx.ui.notify(`Model "${trimmed}" is not an available CLIProxyAPI search model`, "warning");
 					return;
 				}
-				saveConfig({ ...config, searchModel: modelId });
-				ctx.ui.notify(`Web search model set to: ${TARGET_PROVIDER_ID}/${modelId}`, "info");
+				saveConfig({ ...config, searchModel: match.id });
+				ctx.ui.notify(`Web search model set to: ${match.provider}/${match.id}`, "info");
 				return;
 			}
 
 			// Interactive selection via ctx.ui.select when no arguments provided and UI is available
 			if (ctx.hasUI) {
-				const models = sortSearchModels(getCliProxyModels(ctx));
 				if (models.length === 0) {
-					ctx.ui.notify(
-						"No matching predefined search models available in CLIProxyAPI registry",
-						"warning",
-					);
+					ctx.ui.notify("No matching predefined search models available in CLIProxyAPI registry", "warning");
 					return;
 				}
 
@@ -349,28 +291,21 @@ export default function cliproxyapiWebSearch(pi: ExtensionAPI): void {
 				if (choice.startsWith("Current model")) {
 					saveConfig({ ...config, searchModel: undefined });
 					const current = selectSearchModel(ctx);
-					ctx.ui.notify(
-						`Web search set to use current session model: ${current.provider}/${current.id}`,
-						"info",
-					);
+					ctx.ui.notify(`Web search set to use current session model: ${current.provider}/${current.id}`, "info");
 					return;
 				}
 
-				const selectedId = choice.split(" ")[0]!;
-				saveConfig({ ...config, searchModel: selectedId });
-				ctx.ui.notify(`Web search model set to: ${TARGET_PROVIDER_ID}/${selectedId}`, "info");
+				const selected = models[options.indexOf(choice) - 1];
+				if (!selected) return;
+				saveConfig({ ...config, searchModel: selected.id });
+				ctx.ui.notify(`Web search model set to: ${selected.provider}/${selected.id}`, "info");
 				return;
 			}
 
 			// Non-interactive fallback: display current configuration
 			const current = selectSearchModel(ctx, config.searchModel);
-			const configuredNote = config.searchModel
-				? `(configured: ${config.searchModel})`
-				: "(current session model)";
-			ctx.ui.notify(
-				`Current web search model: ${current.provider}/${current.id} ${configuredNote}`,
-				"info",
-			);
+			const configuredNote = config.searchModel ? `(configured: ${config.searchModel})` : "(current session model)";
+			ctx.ui.notify(`Current web search model: ${current.provider}/${current.id} ${configuredNote}`, "info");
 		},
 	});
 }

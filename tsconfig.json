@@ -1,16 +1,9 @@
 {
+	"extends": "@earendil-works/pi-roam/tsconfig.plugin.json",
 	"compilerOptions": {
-		"target": "ES2022",
-		"module": "NodeNext",
-		"moduleResolution": "NodeNext",
-		"strict": true,
-		"noEmit": true,
-		"allowImportingTsExtensions": true,
-		"skipLibCheck": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
-		"noUncheckedIndexedAccess": true,
-		"types": ["node"]
+		"noUncheckedIndexedAccess": true
 	},
-	"include": ["extensions/**/*.ts", "test/**/*.ts"]
+	"include": ["*.ts", "*.tsx", "extensions/**/*.ts", "shared/**/*.ts", "test/**/*.ts"]
 }

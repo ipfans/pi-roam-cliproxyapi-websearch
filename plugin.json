@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "com.acgso.cliproxyapi.websearch",
+	"version": "0.3.0",
+	"title": "CLIProxyAPI Web Search",
+	"description": "Native web search using your CLIProxyAPI provider in Pi Coding Agent and Pi Roam.",
+	"icon": "search",
+	"requires": ["pi.harness", "pi.providers", "com.acgso.cliproxyapi"]
+}

@@ -14,7 +14,7 @@ function makeModel(id: string, provider = TARGET_PROVIDER_ID): Model<Api> {
 	return {
 		id,
 		provider,
-		api: "cliproxyapi-codex-responses",
+		api: provider === TARGET_PROVIDER_ID ? "cliproxyapi-codex-responses" : "openai-responses",
 		baseUrl: "https://cpa.example.com/backend-api",
 		name: id,
 	} as Model<Api>;
@@ -159,3 +159,19 @@ describe("getCliProxyModels (predefined search models filter)", () => {
 	});
 });
 
+
+it("selects a custom CLIProxyAPI provider without confusing an unrelated model with the same id", () => {
+	const other = makeModel("gpt-5.5", "openai");
+	const custom = { ...makeModel("gpt-5.5"), provider: "work-cpa" };
+	const ctx = mockContext({ currentModel: other, availableModels: [other, custom] });
+	assert.equal(selectSearchModel(ctx), custom);
+	assert.equal(selectSearchModel(ctx, other.id), custom);
+	assert.deepEqual(getCliProxyModels(ctx), [custom]);
+});
+
+it("does not reuse the previous endpoint after the provider reconnects", () => {
+	const old = makeModel("gpt-5.5");
+	const fresh = { ...old, baseUrl: "https://new.example.com/backend-api/" };
+	assert.equal(selectSearchModel(mockContext({ currentModel: old, allModels: [fresh] })), fresh);
+	assert.throws(() => selectSearchModel(mockContext({ currentModel: old, allModels: [] })), /No CLIProxyAPI/);
+});

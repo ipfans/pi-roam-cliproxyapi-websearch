@@ -6,6 +6,10 @@ export function resolveResponsesEndpoint(baseUrl: string): string {
 	if (!normalized) {
 		throw new Error("CLIProxyAPI baseUrl is empty");
 	}
+	const url = URL.parse(normalized);
+	if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || /[?#]/.test(normalized)) {
+		throw new Error("Invalid CLIProxyAPI baseUrl. Check the provider's server address.");
+	}
 	if (normalized.endsWith("/responses")) {
 		return normalized;
 	}
